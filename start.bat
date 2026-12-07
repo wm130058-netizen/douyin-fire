@@ -18,7 +18,7 @@ if errorlevel 1 (
     echo [2/4] Installing dependencies...
     pip install -r requirements.txt
     if errorlevel 1 (
-        echo Failed to install dependencies.
+        echo Failed to install dependencies. Please check network or pip config.
         pause
         exit /b 1
     )
@@ -30,15 +30,9 @@ if not exist "config.yaml" (
     )
 )
 
-powershell -NoProfile -Command "try { $c = New-Object Net.Sockets.TcpClient('127.0.0.1', 8765); $c.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
-if errorlevel 1 (
-    if exist ".venv\Scripts\pythonw.exe" (
-        start "" /B ".venv\Scripts\pythonw.exe" main.py
-    ) else (
-        start "" /B ".venv\Scripts\python.exe" main.py
-    )
-    timeout /t 2 /nobreak >nul
+if exist ".venv\Scripts\pythonw.exe" (
+    start "" ".venv\Scripts\pythonw.exe" launcher.py
+) else (
+    start "" ".venv\Scripts\python.exe" launcher.py
 )
-
-start "" "http://127.0.0.1:8765"
 exit /b 0

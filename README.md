@@ -15,7 +15,7 @@
 
 1. 确保已安装 **Python 3.10+** 与 **Microsoft Edge**（或 Google Chrome）。
 2. 首次运行双击 `start.bat`（会自动创建 `.venv` 虚拟环境、安装依赖、初始化 `config.yaml` 并打开 `http://127.0.0.1:8765`）。
-3. 日常使用可双击 `start_hidden.vbs`（完全无黑框静默启动服务并打开控制台）。
+3. 日常使用可通过桌面快捷方式调用 `.venv\Scripts\pythonw.exe launcher.py`（纯 Python 无黑框静默启动服务并打开控制台）。
 4. 在控制台「概览与控制」点击 **打开浏览器扫码登录** 完成一次抖音扫码，随后在「系统设置」配置大模型与定时时间窗，并在「好友管理」添加好友后先点击 **立即试跑 Dry Run** 测试。
 
 ## 目录结构
@@ -23,7 +23,7 @@
 ```text
 douyin-fire/
 ├─ start.bat             # 环境初始化与服务启动脚本
-├─ start_hidden.vbs      # 无黑框静默启动入口
+├─ launcher.py           # 纯 Python 无黑框静默启动入口（兼容 pythonw）
 ├─ main.py               # 服务入口（兼容 pythonw 无控制台运行）
 ├─ config.example.yaml   # 配置模板
 ├─ requirements.txt
