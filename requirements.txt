@@ -1,0 +1,8 @@
+playwright>=1.45
+fastapi>=0.110
+uvicorn[standard]>=0.29
+apscheduler>=3.10,<4
+openai>=1.30
+winotify>=1.1
+pyyaml>=6.0
+pydantic>=2.6

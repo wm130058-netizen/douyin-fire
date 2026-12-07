@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>抖音自动续火花控制台</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen" x-data="fireConsole()" x-init="init()">
+  <!-- Top Bar -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <span class="text-2xl">🔥</span>
+        <div>
+          <h1 class="text-lg font-bold text-slate-900 leading-tight">抖音自动续火花控制台</h1>
+          <p class="text-xs text-slate-500">本地化防风控 · 今日已聊跳过 · LLM 拟人续火</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <template x-if="status.browser_busy">
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+            <span class="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
+            <span x-text="'执行中: ' + (status.current_task || '')"></span>
+          </span>
+        </template>
+        <template x-if="!status.browser_busy">
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            空闲待命
+          </span>
+        </template>
+        <button @click="shutdownServer()"
+                class="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-500 text-xs hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition-colors">
+          停止后台服务
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 flex gap-6 border-t border-slate-100 text-sm">
+      <button @click="tab = 'overview'"
+              :class="tab === 'overview' ? 'border-rose-500 text-rose-600 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'"
+              class="py-3 border-b-2 transition-colors">
+        概览与控制
+      </button>
+      <button @click="tab = 'friends'"
+              :class="tab === 'friends' ? 'border-rose-500 text-rose-600 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'"
+              class="py-3 border-b-2 transition-colors">
+        好友管理 (<span x-text="friends.length"></span>)
+      </button>
+      <button @click="tab = 'settings'"
+              :class="tab === 'settings' ? 'border-rose-500 text-rose-600 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'"
+              class="py-3 border-b-2 transition-colors">
+        系统设置
+      </button>
+      <button @click="tab = 'logs'; loadLogs()"
+              :class="tab === 'logs' ? 'border-rose-500 text-rose-600 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'"
+              class="py-3 border-b-2 transition-colors">
+        运行日志
+      </button>
+    </div>
+  </header>
+
+  <!-- Toast Banner -->
+  <div x-show="toast.show" x-cloak x-transition
+       class="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-lg shadow-lg text-sm font-medium text-white"
+       :class="toast.type === 'error' ? 'bg-rose-600' : 'bg-slate-900'">
+    <span x-text="toast.message"></span>
+  </div>
+
+  <main class="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- TAB 1: OVERVIEW -->
+    <section x-show="tab === 'overview'" x-cloak class="space-y-6">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Login Card -->
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">抖音登录态</div>
+            <div class="mt-2 flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full"
+                    :class="status.login_status.logged_in === true ? 'bg-emerald-500' : (status.login_status.logged_in === false ? 'bg-rose-500' : 'bg-slate-300')"></span>
+              <span class="text-base font-semibold text-slate-900" x-text="status.login_status.status_text || '未检测'"></span>
+            </div>
+            <p class="mt-1 text-xs text-slate-400" x-text="status.login_status.checked_at ? ('上次检测: ' + status.login_status.checked_at) : '尚未检测过登录态'"></p>
+          </div>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <button @click="openLoginBrowser()" :disabled="status.browser_busy"
+                    class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50">
+              打开浏览器扫码登录
+            </button>
+            <button x-show="status.current_task === '扫码登录'" @click="confirmLogin()"
+                    class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700">
+              确认登录完成
+            </button>
+            <button @click="checkLogin()" :disabled="status.browser_busy"
+                    class="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-50 disabled:opacity-50">
+              检测登录态
+            </button>
+          </div>
+        </div>
+
+        <!-- Schedule Card -->
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">定时调度</div>
+            <div class="mt-2 text-base font-semibold text-slate-900">
+              <span x-show="status.schedule_enabled" x-text="status.window_start + ' ~ ' + status.window_end"></span>
+              <span x-show="!status.schedule_enabled" class="text-slate-400">已关闭自动调度</span>
+            </div>
+            <p class="mt-1 text-xs text-slate-500">
+              下次计划：<span class="font-medium text-slate-700" x-text="status.next_run_label || status.today.planned_run_at || '暂无排期'"></span>
+            </p>
+            <p class="mt-0.5 text-xs text-slate-400">
+              已启用好友：<span x-text="status.friends_enabled"></span> / <span x-text="status.friends_total"></span>
+              · 开机自启：<span :class="status.autostart_enabled ? 'text-emerald-600 font-medium' : 'text-slate-400'" x-text="status.autostart_enabled ? '已开启' : '未开启'"></span>
+            </p>
+          </div>
+          <div class="mt-4 text-xs">
+            <span class="px-2 py-1 rounded bg-slate-100 text-slate-600"
+                  x-text="status.today.completed ? '✅ 今日续火已完成' : '⏳ 今日待完成 / 补检监听中'"></span>
+          </div>
+        </div>
+
+        <!-- Action Card -->
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">手动执行</div>
+            <p class="mt-2 text-xs text-slate-500 leading-relaxed">
+              试跑 (Dry Run) 会真实解析聊天记录、判定今日是否已聊并生成文案，但<strong>绝不点击发送</strong>。
+            </p>
+          </div>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <button @click="triggerRun(true)" :disabled="status.browser_busy"
+                    class="px-3.5 py-2 rounded-lg border border-amber-400 bg-amber-50 text-amber-800 text-xs font-semibold hover:bg-amber-100 disabled:opacity-50">
+              立即试跑 Dry Run
+            </button>
+            <button @click="triggerRun(false)" :disabled="status.browser_busy"
+                    class="px-3.5 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 disabled:opacity-50">
+              立即执行一次
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Today's Ledger -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold text-slate-900">今日续火台账 (<span x-text="status.today.date"></span>)</h2>
+            <p class="text-xs text-slate-400" x-show="status.today.last_error" x-text="'最近异常: ' + status.today.last_error"></p>
+          </div>
+          <div class="flex flex-wrap gap-2 text-xs">
+            <span class="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700">AI发送: <b x-text="status.today.counts.sent_ai"></b></span>
+            <span class="px-2.5 py-1 rounded-full bg-teal-50 text-teal-700">固定发送: <b x-text="status.today.counts.sent_fixed"></b></span>
+            <span class="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700">已聊跳过: <b x-text="status.today.counts.skipped_chatted"></b></span>
+            <span class="px-2.5 py-1 rounded-full bg-amber-50 text-amber-700">试跑: <b x-text="status.today.counts.dry_run"></b></span>
+            <span class="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700">失败/未找到: <b x-text="status.today.counts.failed + status.today.counts.not_found"></b></span>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
+              <tr>
+                <th class="px-5 py-3">好友昵称</th>
+                <th class="px-5 py-3">模式</th>
+                <th class="px-5 py-3">状态</th>
+                <th class="px-5 py-3">发送 / 预览内容</th>
+                <th class="px-5 py-3">详情 / 时间</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <template x-if="status.today.records.length === 0">
+                <tr>
+                  <td colspan="5" class="px-5 py-8 text-center text-slate-400 text-xs">今日暂无执行记录</td>
+                </tr>
+              </template>
+              <template x-for="rec in status.today.records" :key="rec.friend_id">
+                <tr class="hover:bg-slate-50/70">
+                  <td class="px-5 py-3 font-medium text-slate-900" x-text="rec.friend_name"></td>
+                  <td class="px-5 py-3">
+                    <span class="px-2 py-0.5 rounded text-xs"
+                          :class="rec.mode === 'ai' ? 'bg-violet-50 text-violet-700' : 'bg-slate-100 text-slate-600'"
+                          x-text="rec.mode === 'ai' ? 'AI' : '固定'"></span>
+                  </td>
+                  <td class="px-5 py-3">
+                    <span class="px-2.5 py-0.5 rounded-full text-xs font-medium"
+                          :class="statusBadgeClass(rec.status)"
+                          x-text="statusLabel(rec.status)"></span>
+                  </td>
+                  <td class="px-5 py-3 text-slate-800 max-w-xs truncate" x-text="rec.message || '-'"></td>
+                  <td class="px-5 py-3 text-xs text-slate-500">
+                    <div x-text="rec.detail"></div>
+                    <div class="text-slate-400" x-text="rec.updated_at"></div>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: FRIENDS -->
+    <section x-show="tab === 'friends'" x-cloak class="space-y-6">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-semibold text-slate-900">好友管理</h2>
+          <p class="text-xs text-slate-500">好友昵称需与抖音私信中的显示昵称/备注完全一致</p>
+        </div>
+        <button @click="openFriendModal()" class="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700">
+          + 添加好友
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <template x-for="f in friends" :key="f.id">
+          <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-4">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-base font-semibold text-slate-900" x-text="f.name"></span>
+                  <span class="px-2 py-0.5 rounded text-xs font-medium"
+                        :class="f.mode === 'ai' ? 'bg-violet-50 text-violet-700' : 'bg-slate-100 text-slate-600'"
+                        x-text="f.mode === 'ai' ? 'AI 拟人' : '固定兜底'"></span>
+                </div>
+                <label class="inline-flex items-center gap-1.5 text-xs cursor-pointer">
+                  <input type="checkbox" :checked="f.enabled" @change="toggleFriendEnabled(f)"
+                         class="rounded text-rose-600 focus:ring-rose-500" />
+                  <span x-text="f.enabled ? '已启用' : '已停用'" :class="f.enabled ? 'text-emerald-600 font-medium' : 'text-slate-400'"></span>
+                </label>
+              </div>
+              <p class="mt-2 text-xs text-slate-600">
+                <span class="text-slate-400">人设语气：</span>
+                <span x-text="f.persona || '（未设置，使用默认自然口吻）'"></span>
+              </p>
+              <p class="mt-1 text-xs text-slate-500">
+                <span class="text-slate-400">专属兜底：</span>
+                <span x-text="(f.fallback_messages && f.fallback_messages.length) ? f.fallback_messages.join(' / ') : '（使用全局默认兜底文案）'"></span>
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+              <button @click="openPreviewModal(f)" class="px-3 py-1.5 rounded-lg bg-violet-50 text-violet-700 text-xs font-medium hover:bg-violet-100">
+                预览 AI 生成效果
+              </button>
+              <button @click="openFriendModal(f)" class="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 text-xs font-medium hover:bg-slate-50">
+                编辑
+              </button>
+              <button @click="deleteFriend(f)" class="px-3 py-1.5 rounded-lg text-rose-600 text-xs font-medium hover:bg-rose-50 ml-auto">
+                删除
+              </button>
+            </div>
+          </div>
+        </template>
+      </div>
+    </section>
+
+    <!-- TAB 3: SETTINGS -->
+    <section x-show="tab === 'settings'" x-cloak class="space-y-6">
+      <div class="bg-white rounded-xl border border-slate-200 p-6 shadow-sm space-y-6">
+        <!-- LLM Config -->
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-base font-semibold text-slate-900">大模型接口配置 (OpenAI 兼容协议)</h3>
+            <button @click="testLLM()" :disabled="testingLLM"
+                    class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium hover:bg-slate-50 disabled:opacity-50">
+              <span x-text="testingLLM ? '连接中...' : '测试连接'"></span>
+            </button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">模型供应商</label>
+              <select x-model="llmProvider" @change="onProviderChange()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+                <option value="deepseek">DeepSeek（推荐）</option>
+                <option value="bailian">Bailian（阿里云百炼）</option>
+                <option value="bigmodel">BigModel（智谱 AI）</option>
+                <option value="google">Google（Gemini）</option>
+                <option value="moonshot">Moonshot（Kimi）</option>
+                <option value="ollama">Ollama（本地模型）</option>
+                <option value="openai">OpenAI</option>
+                <option value="openrouter">OpenRouter（多模型聚合）</option>
+                <option value="siliconflow">SiliconFlow（硅基流动）</option>
+                <option value="doubao">火山方舟（豆包）</option>
+                <option value="custom">新增 / 自定义中转</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">请求地址</label>
+              <input type="text" x-model="settings.llm.base_url" @input="syncProviderFromUrl()" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder="https://api.deepseek.com/v1" />
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="block text-xs text-slate-500">模型（下拉选择预设或自定义）</label>
+                <button type="button" @click="fetchModels()" :disabled="fetchingModels"
+                        class="text-xs text-rose-600 hover:underline disabled:opacity-50">
+                  <span x-text="fetchingModels ? '获取中...' : '获取模型列表'"></span>
+                </button>
+              </div>
+              <select x-model="selectedModelOption" @change="onModelSelectChange()"
+                      class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+                <template x-for="opt in modelOptions" :key="opt.id">
+                  <option :value="opt.id" x-text="opt.label || opt.id"></option>
+                </template>
+                <option value="__custom__">自定义输入模型名...</option>
+              </select>
+              <input x-show="selectedModelOption === '__custom__'" type="text" x-model="settings.llm.model"
+                     class="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                     :placeholder="llmProvider === 'doubao' ? '填写接入点ID，例如 ep-2025...' : '请输入完整模型 ID'" />
+              <p x-show="llmProvider === 'doubao'" class="mt-1 text-xs text-amber-600">火山方舟需填写推理接入点 ID（如 ep-xxx），也可点右上角「获取模型列表」。</p>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">API 密钥</label>
+              <input type="password" x-model="settings.llm.api_key" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" :placeholder="llmProvider === 'ollama' ? '本地 Ollama 可留空' : 'sk-...'" />
+              <p class="mt-1 text-xs text-slate-400" x-text="llmProvider === 'ollama' ? '本地 Ollama 默认无需密钥，确认本地服务已启动即可' : '请确保 API 密钥与所选模型供应商一致'"></p>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-500 mb-1">随机度 Temperature (0~1.5)</label>
+                <input type="number" step="0.05" min="0" max="1.5" x-model.number="settings.llm.temperature" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-500 mb-1">回复字数上限 (5~30)</label>
+                <input type="number" min="5" max="30" x-model.number="settings.llm.max_reply_length" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">请求超时 (秒)</label>
+              <input type="number" x-model.number="settings.llm.timeout_seconds" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div class="md:col-span-2">
+              <label class="block text-xs text-slate-500 mb-1">全局语气偏好（可选）</label>
+              <input type="text" x-model="settings.llm.style_instruction" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder="例如：口语自然、不端着、偶尔可带一个贴合语境的 emoji" />
+            </div>
+          </div>
+          <p x-show="llmTestResult" class="mt-2 text-xs font-medium" :class="llmTestOk ? 'text-emerald-600' : 'text-rose-600'" x-text="llmTestResult"></p>
+        </div>
+
+        <hr class="border-slate-100" />
+
+        <!-- Schedule & Browser -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div class="space-y-3">
+            <h3 class="text-base font-semibold text-slate-900">定时时间窗与开机自启</h3>
+            <div class="flex flex-wrap items-center gap-4">
+              <label class="inline-flex items-center gap-2 text-sm">
+                <input type="checkbox" x-model="settings.schedule.enabled" class="rounded text-rose-600" />
+                <span>启用每日随机定时任务</span>
+              </label>
+              <label class="inline-flex items-center gap-2 text-sm">
+                <input type="checkbox" :checked="autostartEnabled" @change="toggleAutostart($event.target.checked)" class="rounded text-rose-600" />
+                <span>Windows 开机自启（后台静默运行，无黑框）</span>
+              </label>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-500 mb-1">开始时间 (HH:MM)</label>
+                <input type="time" x-model="settings.schedule.window_start" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-500 mb-1">结束时间 (HH:MM)</label>
+                <input type="time" x-model="settings.schedule.window_end" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="text-slate-400">常用时段：</span>
+              <button type="button" @click="applySchedulePreset('08:00', '08:30')" class="px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50">早上 08:00-08:30</button>
+              <button type="button" @click="applySchedulePreset('12:00', '12:30')" class="px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50">中午 12:00-12:30</button>
+              <button type="button" @click="applySchedulePreset('21:30', '23:00')" class="px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50">晚上 21:30-23:00</button>
+            </div>
+            <p class="text-xs text-slate-400">每天在设定时段内随机挑一个时间点执行；若错过该时间才开机，每 15 分钟会自动补检漏跑的好友。</p>
+          </div>
+
+          <div class="space-y-3">
+            <h3 class="text-base font-semibold text-slate-900">浏览器与防风控节奏</h3>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs text-slate-500 mb-1">本地浏览器</label>
+                <select x-model="settings.browser.channel" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                  <option value="msedge">Microsoft Edge (默认)</option>
+                  <option value="chrome">Google Chrome</option>
+                </select>
+              </div>
+              <div class="flex flex-col justify-end pb-1">
+                <label class="inline-flex items-center gap-2 text-sm">
+                  <input type="checkbox" x-model="settings.browser.headless" class="rounded text-rose-600" />
+                  <span>无头模式 (Headless)</span>
+                </label>
+              </div>
+              <div class="col-span-2 -mt-1">
+                <p class="text-xs text-slate-400">勾选后执行续火时不弹出可见浏览器窗口（后台静默操作）；日常/初期建议保持不勾选，既方便观察又更不易触发风控。</p>
+              </div>
+              <div>
+                <label class="block text-xs text-slate-500 mb-1">好友间隔最小 (秒)</label>
+                <input type="number" x-model.number="settings.execution.delay_min_seconds" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-500 mb-1">好友间隔最大 (秒)</label>
+                <input type="number" x-model.number="settings.execution.delay_max_seconds" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <hr class="border-slate-100" />
+
+        <!-- Global Fallback -->
+        <div>
+          <h3 class="text-base font-semibold text-slate-900 mb-1">全局默认兜底文案</h3>
+          <p class="text-xs text-slate-400 mb-2">每行一条；当好友模式为 fixed 或大模型不可用时随机选用</p>
+          <textarea x-model="globalFallbackText" rows="4" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"></textarea>
+        </div>
+
+        <div class="flex justify-end">
+          <button @click="saveSettings()" class="px-5 py-2 rounded-lg bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700">
+            保存所有设置
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: LOGS -->
+    <section x-show="tab === 'logs'" x-cloak class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-3 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="text-base font-semibold text-slate-900">运行日志（最近 200 条）</h2>
+        <div class="flex items-center gap-3">
+          <label class="inline-flex items-center gap-1.5 text-xs text-slate-600">
+            <input type="checkbox" x-model="autoRefreshLogs" class="rounded text-rose-600" />
+            <span>每 3 秒自动刷新</span>
+          </label>
+          <button @click="loadLogs()" class="px-3 py-1 rounded border border-slate-300 text-xs hover:bg-slate-50">
+            立即刷新
+          </button>
+        </div>
+      </div>
+      <div class="bg-slate-950 text-slate-200 font-mono text-xs p-4 h-[520px] overflow-y-auto space-y-1">
+        <template x-if="logs.length === 0">
+          <div class="text-slate-500">暂无日志...</div>
+        </template>
+        <template x-for="(entry, i) in logs" :key="i">
+          <div :class="entry.level === 'ERROR' ? 'text-rose-400' : (entry.level === 'WARNING' ? 'text-amber-300' : 'text-slate-200')"
+               x-text="entry.formatted"></div>
+        </template>
+      </div>
+    </section>
+  </main>
+
+  <!-- Friend Edit Modal -->
+  <div x-show="friendModal.open" x-cloak class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
+      <h3 class="text-base font-bold text-slate-900" x-text="friendModal.id ? '编辑好友' : '添加好友'"></h3>
+      <div class="space-y-3 text-sm">
+        <div>
+          <label class="block text-xs text-slate-500 mb-1">抖音昵称 / 备注 *</label>
+          <input type="text" x-model="friendModal.name" class="w-full rounded-lg border border-slate-300 px-3 py-2" placeholder="需与私信列表显示完全一致" />
+        </div>
+        <div class="flex items-center justify-between">
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">续火模式</label>
+            <select x-model="friendModal.mode" class="rounded-lg border border-slate-300 px-3 py-1.5">
+              <option value="ai">AI 拟人生成</option>
+              <option value="fixed">固定 / 随机兜底</option>
+            </select>
+          </div>
+          <label class="inline-flex items-center gap-2 mt-4">
+            <input type="checkbox" x-model="friendModal.enabled" class="rounded text-rose-600" />
+            <span>启用此好友</span>
+          </label>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-500 mb-1">关系备注与语气提示 (Persona)</label>
+          <textarea x-model="friendModal.persona" rows="2" class="w-full rounded-lg border border-slate-300 px-3 py-2" placeholder="例如：室友，平时一起打游戏，说话随意简短"></textarea>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-500 mb-1">专属兜底文案（每行一条，留空则用全局默认）</label>
+          <textarea x-model="friendModal.fallbackText" rows="3" class="w-full rounded-lg border border-slate-300 px-3 py-2" placeholder="今天打游戏不&#10;🔥"></textarea>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button @click="friendModal.open = false" class="px-4 py-2 rounded-lg border border-slate-300 text-xs">取消</button>
+        <button @click="saveFriend()" class="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Preview Modal -->
+  <div x-show="previewModal.open" x-cloak class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl max-w-lg w-full p-6 space-y-4 shadow-xl">
+      <h3 class="text-base font-bold text-slate-900">预览 AI 生成效果：<span x-text="previewModal.name"></span></h3>
+      <div class="text-sm space-y-3">
+        <div>
+          <label class="block text-xs text-slate-500 mb-1">模拟最近聊天上下文（每行一条，建议以 [我] 或 [对方] 开头）</label>
+          <textarea x-model="previewModal.contextText" rows="5" class="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"></textarea>
+        </div>
+        <button @click="runAIPreview()" :disabled="previewModal.loading"
+                class="px-4 py-2 rounded-lg bg-violet-600 text-white text-xs font-semibold hover:bg-violet-700 disabled:opacity-50">
+          <span x-text="previewModal.loading ? '生成中...' : '生成一条测试消息'"></span>
+        </button>
+        <div x-show="previewModal.result" class="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+          <div class="text-xs text-slate-500">
+            来源：<span class="font-semibold" :class="previewModal.usedAI ? 'text-violet-700' : 'text-amber-700'" x-text="previewModal.usedAI ? 'LLM 拟人生成' : ('降级兜底: ' + previewModal.reason)"></span>
+          </div>
+          <div class="text-base font-semibold text-slate-900" x-text="previewModal.result"></div>
+        </div>
+      </div>
+      <div class="flex justify-end">
+        <button @click="previewModal.open = false" class="px-4 py-2 rounded-lg border border-slate-300 text-xs">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PROVIDERS = {
+      deepseek: {
+        base_url: 'https://api.deepseek.com/v1',
+        models: [
+          { id: 'deepseek-flash', label: 'deepseek-flash（推荐 · 主力高速）' },
+          { id: 'deepseek-v4-pro', label: 'deepseek-v4-pro（高阶旗舰）' },
+          { id: 'deepseek-chat', label: 'deepseek-chat（旧版兼容 / 中转常用）' },
+        ],
+      },
+      bailian: {
+        base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        models: [
+          { id: 'qwen3.8-flash', label: 'qwen3.8-flash（推荐 · 极速低成本）' },
+          { id: 'qwen3.7-plus', label: 'qwen3.7-plus（均衡主力）' },
+          { id: 'qwen4-max', label: 'qwen4-max（通义旗舰）' },
+          { id: 'deepseek-v4.1-flash', label: 'deepseek-v4.1-flash（百炼托管 DS）' },
+          { id: 'qwen-plus', label: 'qwen-plus（经典均衡）' },
+        ],
+      },
+      bigmodel: {
+        base_url: 'https://open.bigmodel.cn/api/paas/v4',
+        models: [
+          { id: 'glm-5.3-flash', label: 'glm-5.3-flash（推荐 · 高速轻量）' },
+          { id: 'glm-5.3', label: 'glm-5.3（旗舰）' },
+          { id: 'glm-4-flash', label: 'glm-4-flash（经典免费高速）' },
+          { id: 'glm-4-plus', label: 'glm-4-plus（经典旗舰）' },
+        ],
+      },
+      google: {
+        base_url: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+        models: [
+          { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash（推荐 · 快速低延迟）' },
+          { id: 'gemini-4-neon', label: 'gemini-4-neon（高阶推理）' },
+          { id: 'gemini-3.1-flash-lite', label: 'gemini-3.1-flash-lite（超轻量）' },
+          { id: 'gemini-2.5-flash', label: 'gemini-2.5-flash（经典稳定）' },
+        ],
+      },
+      moonshot: {
+        base_url: 'https://api.moonshot.cn/v1',
+        models: [
+          { id: 'kimi-k3', label: 'kimi-k3（推荐 · 日常对话）' },
+          { id: 'kimi-k3.1-pro', label: 'kimi-k3.1-pro（高阶长文本）' },
+          { id: 'kimi-latest', label: 'kimi-latest（最新版本）' },
+          { id: 'moonshot-v1-8k', label: 'moonshot-v1-8k（经典短文本）' },
+        ],
+      },
+      ollama: {
+        base_url: 'http://127.0.0.1:11434/v1',
+        models: [
+          { id: 'qwen3:8b', label: 'qwen3:8b（本地推荐）' },
+          { id: 'deepseek-r1:8b', label: 'deepseek-r1:8b（本地 DS）' },
+          { id: 'llama3.3:8b', label: 'llama3.3:8b（本地 Llama）' },
+        ],
+      },
+      openai: {
+        base_url: 'https://api.openai.com/v1',
+        models: [
+          { id: 'gpt-6-luna', label: 'gpt-6-luna（推荐 · 轻量高性价比）' },
+          { id: 'gpt-6.1-terra', label: 'gpt-6.1-terra（自然写作）' },
+          { id: 'gpt-6.2-sol', label: 'gpt-6.2-sol（主力均衡）' },
+          { id: 'gpt-6.2-astra', label: 'gpt-6.2-astra（旗舰）' },
+          { id: 'gpt-4o-mini', label: 'gpt-4o-mini（经典兼容）' },
+        ],
+      },
+      openrouter: {
+        base_url: 'https://openrouter.ai/api/v1',
+        models: [
+          { id: 'deepseek/deepseek-v4.1-flash', label: 'deepseek/deepseek-v4.1-flash（推荐）' },
+          { id: 'openai/gpt-6-luna', label: 'openai/gpt-6-luna（高性价比）' },
+          { id: 'z-ai/glm-5.3-flash', label: 'z-ai/glm-5.3-flash（轻量）' },
+          { id: 'anthropic/claude-opus-5.5', label: 'anthropic/claude-opus-5.5（文风细腻）' },
+          { id: 'moonshotai/kimi-k3.1-pro', label: 'moonshotai/kimi-k3.1-pro（长文本）' },
+        ],
+      },
+      siliconflow: {
+        base_url: 'https://api.siliconflow.cn/v1',
+        models: [
+          { id: 'deepseek-ai/DeepSeek-V4.1-Flash', label: 'DeepSeek-V4.1-Flash（推荐）' },
+          { id: 'deepseek-ai/DeepSeek-V4-Pro', label: 'DeepSeek-V4-Pro（高阶）' },
+          { id: 'Qwen/Qwen3-8B', label: 'Qwen3-8B（轻量）' },
+        ],
+      },
+      doubao: {
+        base_url: 'https://ark.cn-beijing.volces.com/api/v3',
+        models: [
+          { id: 'doubao-1-5-lite-32k-250115', label: 'doubao-1.5-lite（轻量，或填接入点 ep-xxx）' },
+          { id: 'doubao-1-5-pro-32k-250115', label: 'doubao-1.5-pro（旗舰，或填接入点 ep-xxx）' },
+        ],
+      },
+      custom: {
+        base_url: '',
+        models: [],
+      },
+    };
+
+    function fireConsole() {
+      return {
+        tab: 'overview',
+        status: {
+          browser_busy: false,
+          current_task: null,
+          login_status: { logged_in: null, status_text: '未检测', checked_at: null },
+          today: { date: '', completed: false, planned_run_at: null, last_error: null, counts: { sent_ai: 0, sent_fixed: 0, skipped_chatted: 0, dry_run: 0, failed: 0, not_found: 0 }, records: [] },
+          schedule_enabled: true,
+          window_start: '08:00',
+          window_end: '08:30',
+          next_run_at: null,
+          next_run_label: '',
+          autostart_enabled: false,
+          friends_total: 0,
+          friends_enabled: 0,
+        },
+        friends: [],
+        settings: {
+          llm: { base_url: '', api_key: '', model: '', timeout_seconds: 20, temperature: 0.85, max_reply_length: 15, style_instruction: '' },
+          schedule: { enabled: true, window_start: '08:00', window_end: '08:30' },
+          browser: { channel: 'msedge', headless: false, slow_mo_ms: 50 },
+          execution: { delay_min_seconds: 15, delay_max_seconds: 45, typing_delay_min_ms: 40, typing_delay_max_ms: 110, context_message_count: 8 },
+          fallback_messages: [],
+        },
+        llmProvider: 'deepseek',
+        modelOptions: [...PROVIDERS.deepseek.models],
+        selectedModelOption: 'deepseek-flash',
+        autostartEnabled: false,
+        fetchingModels: false,
+        globalFallbackText: '',
+        logs: [],
+        autoRefreshLogs: true,
+        testingLLM: false,
+        llmTestResult: '',
+        llmTestOk: false,
+        toast: { show: false, message: '', type: 'info' },
+        friendModal: { open: false, id: null, name: '', enabled: true, mode: 'ai', persona: '', fallbackText: '' },
+        previewModal: { open: false, name: '', persona: '', fallbacks: [], contextText: '[对方] 刚下班回家\n[我] 辛苦了哈哈', loading: false, result: '', usedAI: false, reason: '' },
+
+        async init() {
+          await Promise.all([this.loadStatus(), this.loadFriends(), this.loadSettings()]);
+          setInterval(() => {
+            this.loadStatus();
+            if (this.tab === 'logs' && this.autoRefreshLogs) {
+              this.loadLogs();
+            }
+          }, 3000);
+        },
+
+        showToast(message, type = 'info') {
+          this.toast = { show: true, message, type };
+          setTimeout(() => { this.toast.show = false; }, 3500);
+        },
+
+        async api(url, options = {}) {
+          const resp = await fetch(url, {
+            headers: { 'Content-Type': 'application/json' },
+            ...options,
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            throw new Error(data.detail || data.message || '请求失败');
+          }
+          return data;
+        },
+
+        async loadStatus() {
+          try {
+            this.status = await this.api('/api/status');
+          } catch (_) {}
+        },
+
+        async loadFriends() {
+          this.friends = await this.api('/api/friends');
+        },
+
+        async loadSettings() {
+          const data = await this.api('/api/settings');
+          this.settings = {
+            ...data,
+            llm: {
+              temperature: 0.85,
+              max_reply_length: 15,
+              style_instruction: '',
+              ...data.llm,
+            },
+          };
+          this.autostartEnabled = Boolean(data.autostart_enabled);
+          this.globalFallbackText = (data.fallback_messages || []).join('\n');
+          this.syncProviderFromUrl();
+        },
+
+        syncProviderFromUrl() {
+          const cur = (this.settings.llm.base_url || '').trim().replace(/\/+$/, '');
+          let matched = 'custom';
+          for (const [key, info] of Object.entries(PROVIDERS)) {
+            if (key === 'custom') continue;
+            if (info.base_url.replace(/\/+$/, '') === cur) {
+              matched = key;
+              break;
+            }
+          }
+          this.llmProvider = matched;
+          const presetModels = PROVIDERS[matched]?.models || [];
+          const existingMap = new Map(presetModels.map(opt => [opt.id, opt]));
+          for (const opt of this.modelOptions) {
+            if (!existingMap.has(opt.id) && matched === 'custom') {
+              existingMap.set(opt.id, opt);
+            }
+          }
+          this.modelOptions = Array.from(existingMap.values());
+          this.syncSelectedModelOption();
+        },
+
+        syncSelectedModelOption() {
+          const curModel = (this.settings.llm.model || '').trim();
+          const hit = this.modelOptions.find(opt => opt.id === curModel);
+          this.selectedModelOption = hit ? hit.id : '__custom__';
+        },
+
+        onModelSelectChange() {
+          if (this.selectedModelOption !== '__custom__') {
+            this.settings.llm.model = this.selectedModelOption;
+          }
+        },
+
+        onProviderChange() {
+          const preset = PROVIDERS[this.llmProvider];
+          if (!preset) return;
+          if (this.llmProvider !== 'custom' && preset.base_url) {
+            this.settings.llm.base_url = preset.base_url;
+          }
+          this.modelOptions = [...preset.models];
+          if (preset.models.length > 0) {
+            const ids = preset.models.map(m => m.id);
+            if (!ids.includes(this.settings.llm.model)) {
+              this.settings.llm.model = preset.models[0].id;
+            }
+          }
+          this.syncSelectedModelOption();
+        },
+
+        async fetchModels() {
+          this.fetchingModels = true;
+          try {
+            const res = await this.api('/api/settings/list-models', {
+              method: 'POST',
+              body: JSON.stringify(this.settings.llm),
+            });
+            if (res.ok && Array.isArray(res.models) && res.models.length > 0) {
+              const presetModels = PROVIDERS[this.llmProvider]?.models || [];
+              const merged = new Map(presetModels.map(opt => [opt.id, opt]));
+              for (const id of res.models) {
+                if (!merged.has(id)) {
+                  merged.set(id, { id, label: id });
+                }
+              }
+              this.modelOptions = Array.from(merged.values());
+              if (!this.settings.llm.model && this.modelOptions.length > 0) {
+                this.settings.llm.model = this.modelOptions[0].id;
+              }
+              this.syncSelectedModelOption();
+              this.showToast(res.message);
+            } else {
+              this.showToast(res.message || '未获取到模型列表', res.ok ? 'info' : 'error');
+            }
+          } catch (e) {
+            this.showToast(e.message, 'error');
+          } finally {
+            this.fetchingModels = false;
+          }
+        },
+
+        applySchedulePreset(start, end) {
+          this.settings.schedule.enabled = true;
+          this.settings.schedule.window_start = start;
+          this.settings.schedule.window_end = end;
+          this.showToast(`已填入时段 ${start} ~ ${end}，请点击「保存所有设置」生效`);
+        },
+
+        async toggleAutostart(enabled) {
+          try {
+            const res = await this.api('/api/settings/autostart', {
+              method: 'POST',
+              body: JSON.stringify({ enabled }),
+            });
+            this.autostartEnabled = res.autostart_enabled;
+            await this.loadStatus();
+            this.showToast(res.message, res.ok ? 'info' : 'error');
+          } catch (e) {
+            this.showToast(e.message, 'error');
+          }
+        },
+
+        async shutdownServer() {
+          if (!confirm('确定要停止后台续火服务吗？停止后定时自动续火将暂停，直到下次启动。')) return;
+          try {
+            const res = await this.api('/api/server/shutdown', { method: 'POST' });
+            this.showToast(res.message || '后台服务已停止');
+          } catch (e) {
+            this.showToast(e.message, 'error');
+          }
+        },
+
+        async loadLogs() {
+          const data = await this.api('/api/logs?limit=200');
+          this.logs = data.logs || [];
+        },
+
+        async openLoginBrowser() {
+          try {
+            const res = await this.api('/api/login/open', { method: 'POST' });
+            this.showToast(res.message);
+            await this.loadStatus();
+          } catch (e) { this.showToast(e.message, 'error'); }
+        },
+
+        async confirmLogin() {
+          try {
+            const res = await this.api('/api/login/confirm', { method: 'POST' });
+            this.showToast(res.message);
+          } catch (e) { this.showToast(e.message, 'error'); }
+        },
+
+        async checkLogin() {
+          try {
+            this.showToast('正在后台检测登录态...');
+            const res = await this.api('/api/login/check', { method: 'POST' });
+            await this.loadStatus();
+            this.showToast('登录态：' + res.login_status.status_text, res.login_status.logged_in ? 'info' : 'error');
+          } catch (e) { this.showToast(e.message, 'error'); }
+        },
+
+        async triggerRun(dryRun) {
+          try {
+            const res = await this.api('/api/run', {
+              method: 'POST',
+              body: JSON.stringify({ dry_run: dryRun, only_pending: !dryRun }),
+            });
+            this.showToast(res.message);
+            await this.loadStatus();
+          } catch (e) { this.showToast(e.message, 'error'); }
+        },
+
+        openFriendModal(friend = null) {
+          if (friend) {
+            this.friendModal = {
+              open: true,
+              id: friend.id,
+              name: friend.name,
+              enabled: friend.enabled,
+              mode: friend.mode,
+              persona: friend.persona || '',
+              fallbackText: (friend.fallback_messages || []).join('\n'),
+            };
+          } else {
+            this.friendModal = { open: true, id: null, name: '', enabled: true, mode: 'ai', persona: '', fallbackText: '' };
+          }
+        },
+
+        async saveFriend() {
+          const payload = {
+            name: this.friendModal.name.trim(),
+            enabled: this.friendModal.enabled,
+            mode: this.friendModal.mode,
+            persona: this.friendModal.persona.trim(),
+            fallback_messages: this.friendModal.fallbackText.split('\n').map(s => s.trim()).filter(Boolean),
+          };
+          if (!payload.name) {
+            this.showToast('请填写好友昵称', 'error');
+            return;
+          }
+          try {
+            if (this.friendModal.id) {
+              await this.api(`/api/friends/${this.friendModal.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+            } else {
+              await this.api('/api/friends', { method: 'POST', body: JSON.stringify(payload) });
+            }
+            this.friendModal.open = false;
+            await Promise.all([this.loadFriends(), this.loadStatus()]);
+            this.showToast('好友配置已保存');
+          } catch (e) { this.showToast(e.message, 'error'); }
+        },
+
+        async toggleFriendEnabled(f) {
+          try {
+            await this.api(`/api/friends/${f.id}`, {
+              method: 'PUT',
+              body: JSON.stringify({
+                name: f.name,
+                enabled: !f.enabled,
+                mode: f.mode,
+                persona: f.persona || '',
+                fallback_messages: f.fallback_messages || [],
+              }),
+            });
+            await Promise.all([this.loadFriends(), this.loadStatus()]);
+          } catch (e) { this.showToast(e.message, 'error'); }
+        },
+
+        async deleteFriend(f) {
+          if (!confirm(`确定删除好友「${f.name}」吗？`)) return;
+          try {
+            await this.api(`/api/friends/${f.id}`, { method: 'DELETE' });
+            await Promise.all([this.loadFriends(), this.loadStatus()]);
+            this.showToast('已删除');
+          } catch (e) { this.showToast(e.message, 'error'); }
+        },
+
+        openPreviewModal(f) {
+          this.previewModal = {
+            open: true,
+            name: f.name,
+            persona: f.persona || '',
+            fallbacks: f.fallback_messages || [],
+            contextText: '[对方] 今天下班好累\n[我] 确实，早点休息\n[对方] [分享了视频/图片]',
+            loading: false,
+            result: '',
+            usedAI: false,
+            reason: '',
+          };
+        },
+
+        async runAIPreview() {
+          this.previewModal.loading = true;
+          try {
+            const context_lines = this.previewModal.contextText.split('\n').map(s => s.trim()).filter(Boolean);
+            const res = await this.api('/api/friends/preview-ai', {
+              method: 'POST',
+              body: JSON.stringify({
+                name: this.previewModal.name,
+                persona: this.previewModal.persona,
+                context_lines,
+                fallback_messages: this.previewModal.fallbacks,
+              }),
+            });
+            this.previewModal.result = res.reply;
+            this.previewModal.usedAI = res.used_ai;
+            this.previewModal.reason = res.reason;
+          } catch (e) {
+            this.showToast(e.message, 'error');
+          } finally {
+            this.previewModal.loading = false;
+          }
+        },
+
+        async saveSettings() {
+          try {
+            const payload = {
+              ...this.settings,
+              fallback_messages: this.globalFallbackText.split('\n').map(s => s.trim()).filter(Boolean),
+            };
+            const res = await this.api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) });
+            await this.loadStatus();
+            this.showToast('设置已保存' + (res.planned_run_at ? `，今日计划: ${res.planned_run_at}` : ''));
+          } catch (e) { this.showToast(e.message, 'error'); }
+        },
+
+        async testLLM() {
+          this.testingLLM = true;
+          this.llmTestResult = '';
+          try {
+            const res = await this.api('/api/settings/test-llm', {
+              method: 'POST',
+              body: JSON.stringify(this.settings.llm),
+            });
+            this.llmTestOk = res.ok;
+            this.llmTestResult = res.message;
+          } catch (e) {
+            this.llmTestOk = false;
+            this.llmTestResult = e.message;
+          } finally {
+            this.testingLLM = false;
+          }
+        },
+
+        statusLabel(status) {
+          const map = {
+            sent_ai: 'AI 已发送',
+            sent_fixed: '兜底已发送',
+            skipped_chatted: '今日已聊跳过',
+            dry_run: '试跑模拟',
+            failed: '发送失败',
+            not_found: '未找到好友',
+            uncertain: '跨零点跳过',
+          };
+          return map[status] || status;
+        },
+
+        statusBadgeClass(status) {
+          const map = {
+            sent_ai: 'bg-emerald-100 text-emerald-800',
+            sent_fixed: 'bg-teal-100 text-teal-800',
+            skipped_chatted: 'bg-sky-100 text-sky-800',
+            dry_run: 'bg-amber-100 text-amber-800',
+            failed: 'bg-rose-100 text-rose-800',
+            not_found: 'bg-rose-100 text-rose-800',
+            uncertain: 'bg-slate-200 text-slate-700',
+          };
+          return map[status] || 'bg-slate-100 text-slate-700';
+        },
+      };
+    }
+  </script>
+</body>
+</html>

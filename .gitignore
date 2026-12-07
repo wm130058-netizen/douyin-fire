@@ -1,0 +1,8 @@
+browser_profile/
+config.yaml
+state.json
+logs/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

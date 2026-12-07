@@ -1,0 +1,39 @@
+llm:
+  base_url: "https://api.openai.com/v1"
+  api_key: ""
+  model: "gpt-4o-mini"
+  timeout_seconds: 20
+  temperature: 0.85
+  max_reply_length: 15
+  style_instruction: ""
+
+schedule:
+  enabled: true
+  window_start: "08:00"
+  window_end: "08:30"
+
+browser:
+  channel: "msedge"   # msedge 或 chrome
+  headless: false     # 建议保持 false 降低风控；无人值守稳定后可尝试 true
+  slow_mo_ms: 50
+
+execution:
+  delay_min_seconds: 15
+  delay_max_seconds: 45
+  typing_delay_min_ms: 40
+  typing_delay_max_ms: 110
+  context_message_count: 8
+
+fallback_messages:
+  - "今天忙啥呢"
+  - "续个火🔥"
+  - "刚刷到个好玩的"
+  - "早点休息"
+
+friends:
+  - id: "demo-friend-1"
+    name: "好友昵称示例"
+    enabled: false
+    mode: "ai"         # ai 或 fixed
+    persona: "平时经常一起打游戏，说话随意简短，不用太客气"
+    fallback_messages: []
